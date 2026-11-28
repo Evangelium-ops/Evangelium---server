@@ -1,0 +1,19 @@
+--- a/net/minecraft/world/level/pathfinder/NodeEvaluator.java
++++ b/net/minecraft/world/level/pathfinder/NodeEvaluator.java
+@@ -42,7 +_,15 @@
+     }
+ 
+     protected Node getNode(int x, int y, int z) {
+-        return this.nodes.computeIfAbsent(Node.createHash(x, y, z), key -> new Node(x, y, z));
++        // Evangelium - get, then put when missing: the same node as computeIfAbsent, without a capturing lambda per lookup (~4% of the
++        // server's allocation); nodes are never null
++        int key = Node.createHash(x, y, z);
++        Node node = this.nodes.get(key);
++        if (node == null) {
++            node = new Node(x, y, z);
++            this.nodes.put(key, node);
++        }
++        return node;
+     }
+ 
+     public abstract Node getStart();

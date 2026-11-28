@@ -119,7 +119,10 @@ public final class FastPaletteCodec {
         List<BlockState> entries = packed.paletteEntries();
         ListTag palette = new ListTag();
         for (int i = 0, n = entries.size(); i < n; i++) {
-            palette.add(encode(entries.get(i)).copy());
+            // shared, not copied (2026-11-28, ~8% of the server's allocation): the saved tag only goes to the region file writer, and
+            // anyone reading a chunk that is still being written gets a deep copy (MoonriseRegionFileIO), so nothing changes these
+            // entries; the biome palette shares its cached tags the same way
+            palette.add(encode(entries.get(i)));
         }
         CompoundTag tag = new CompoundTag();
         tag.put("palette", palette);
@@ -127,7 +130,7 @@ public final class FastPaletteCodec {
         return tag;
     }
 
-    // the template is never handed out, only copies of it
+    // the cached tag goes into saved chunks as it is: it must never be changed
     private static CompoundTag encode(BlockState state) {
         CompoundTag tag = ENCODED.get(state);
         if (tag == null) {

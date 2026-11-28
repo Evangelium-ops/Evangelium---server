@@ -1,19 +1,26 @@
 --- a/net/minecraft/world/level/chunk/PalettedContainer.java
 +++ b/net/minecraft/world/level/chunk/PalettedContainer.java
-@@ -342,6 +_,12 @@
+@@ -342,9 +_,18 @@
          try {
              BitStorage bitStorage = this.data.storage;
              Palette<T> palette = this.data.palette;
 +            // EvangeliumServer start - palette already in first-appearance order: same result without the hash palette and remap
-+            PalettedContainerRO.PackedData<T> inOrder = packInOrder(strategy, bitStorage, palette);
++            // Evangelium - unpacked once into this thread's scratch for both paths (two new 16 KB arrays per section saved before)
++            int[] unpacked = packScratch(bitStorage.getSize());
++            bitStorage.unpack(unpacked);
++            PalettedContainerRO.PackedData<T> inOrder = packInOrder(strategy, bitStorage, palette, unpacked);
 +            if (inOrder != null) {
 +                return inOrder;
 +            }
 +            // EvangeliumServer end - palette already in first-appearance order
              HashMapPalette<T> hashMapPalette = new HashMapPalette<>(bitStorage.getBits());
              int entryCount = strategy.entryCount();
-             int[] ints = reencodeContents(bitStorage, palette, hashMapPalette);
-@@ -363,12 +_,73 @@
+-            int[] ints = reencodeContents(bitStorage, palette, hashMapPalette);
++            int[] ints = reencodeUnpacked(unpacked, palette, hashMapPalette); // Evangelium
+             Configuration configurationForPaletteSize = strategy.getConfigurationForPaletteSize(hashMapPalette.getSize());
+             int i = configurationForPaletteSize.bitsInStorage();
+             Optional<LongStream> optional;
+@@ -363,12 +_,86 @@
          return var14;
      }
  
@@ -21,12 +28,10 @@
 +    // vanilla pack() renumbers the entries in the order they first appear in the storage and drops unused ones; when the ids
 +    // already appear as 0, 1, 2, ... that renumbering is the identity, so the entries are a prefix of the palette and the
 +    // storage keeps its values (and its raw longs when the bit count stays the same)
-+    private static <T> PalettedContainerRO.@org.jspecify.annotations.Nullable PackedData<T> packInOrder(Strategy<T> strategy, BitStorage bitStorage, Palette<T> palette) {
++    private static <T> PalettedContainerRO.@org.jspecify.annotations.Nullable PackedData<T> packInOrder(Strategy<T> strategy, BitStorage bitStorage, Palette<T> palette, int[] ints) {
 +        if (palette instanceof GlobalPalette<T> || palette.getSize() > 256 || !(bitStorage instanceof SimpleBitStorage || bitStorage instanceof ZeroBitStorage)) {
 +            return null;
 +        }
-+        int[] ints = new int[bitStorage.getSize()];
-+        bitStorage.unpack(ints);
 +        int next = 0;
 +        for (int value : ints) {
 +            if (value == next) {
@@ -60,9 +65,24 @@
 +    }
 +    // EvangeliumServer end - palette already in first-appearance order
 +
++    // Evangelium start - pack()'s per-thread scratch: a block section (4096) and a biome section (64); the values never outlive the
++    // call (SimpleBitStorage copies them into its own longs)
++    private static final ThreadLocal<int[][]> PACK_SCRATCH = ThreadLocal.withInitial(() -> new int[][] {new int[4096], new int[64]});
++
++    private static int[] packScratch(int size) {
++        int[][] scratch = PACK_SCRATCH.get();
++        return size == 4096 ? scratch[0] : size == 64 ? scratch[1] : new int[size];
++    }
++
      private static <T> int[] reencodeContents(BitStorage bitStorage, Palette<T> oldPalette, Palette<T> newPalette) {
          int[] ints = new int[bitStorage.getSize()];
          bitStorage.unpack(ints);
++        return reencodeUnpacked(ints, oldPalette, newPalette);
++    }
++
++    /** reencodeContents on values already unpacked (overwritten in place). */
++    private static <T> int[] reencodeUnpacked(int[] ints, Palette<T> oldPalette, Palette<T> newPalette) {
++    // Evangelium end
          PaletteResize<T> paletteResize = PaletteResize.noResizeExpected();
          int i = -1;
          int i1 = -1;

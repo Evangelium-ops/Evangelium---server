@@ -190,7 +190,7 @@
              if (previous != null) {
                  return previous.getHandle();
              }
-@@ -1433,37 +_,69 @@
+@@ -1433,46 +_,88 @@
      }
  
      public void addBlockEntityTicker(TickingBlockEntity ticker) {
@@ -241,7 +241,7 @@
 +                    && io.evangelium.server.threading.RegionBudget.ticks(tickingBlockEntity.getPos())) { // Evangelium - tick budget
 +                // Evangelium start - block entities that only reach a block or two are ticked after this loop, chunks at least three apart on several threads
 +                if (io.evangelium.server.threading.IntraRegion.isChunkLocal(tickingBlockEntity.evangeliumBlockEntityType())) {
-+                    if (evangeliumPhased == null) evangeliumPhased = new java.util.ArrayList<>();
++                    if (evangeliumPhased == null) { evangeliumPhased = EVANGELIUM_PHASED.get(); evangeliumPhased.clear(); } // Evangelium - this thread's list, reused (it grew from scratch every tick: ~4% of the server's allocation)
 +                    evangeliumPhased.add(tickingBlockEntity);
 +                    continue;
 +                }
@@ -266,11 +266,18 @@
 +            ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)(Level)(Object)this).moonrise$midTickTasks();
 +        }
 +        // Evangelium end
++        if (evangeliumPhased != null) { // Evangelium - let go of the block entities, keep the room (unless one huge tick made it big)
++            if (evangeliumPhased.size() > 1 << 14) EVANGELIUM_PHASED.remove(); else evangeliumPhased.clear();
++        }
 +        if (toRemove.size() > 1) blockEntityTickers.removeAll(toRemove); // Paper - Fix MC-117075 // EvangeliumServer - handle block entities ourselves // Evangelium - only null in the set: the list has no nulls (the loop above would have thrown), nothing to remove
  
          this.tickingBlockEntities = false;
          this.spigotConfig.currentPrimedTnt = 0; // Spigot
-@@ -1473,6 +_,11 @@
+     }
+ 
++    private static final ThreadLocal<java.util.ArrayList<TickingBlockEntity>> EVANGELIUM_PHASED = ThreadLocal.withInitial(java.util.ArrayList::new); // Evangelium
++
+     public <T extends Entity> void guardEntityTick(Consumer<T> action, T entity) {
          try {
              action.accept(entity);
          } catch (Throwable var6) {

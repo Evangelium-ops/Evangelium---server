@@ -1,0 +1,22 @@
+--- a/net/minecraft/world/entity/EntityEquipment.java
++++ b/net/minecraft/world/entity/EntityEquipment.java
+@@ -45,11 +_,15 @@
+         return true;
+     }
+ 
++    private static final EquipmentSlot[] EVANGELIUM_SLOTS = EquipmentSlot.values(); // Evangelium
++
+     public void tick(Entity entity) {
+-        for (Entry<EquipmentSlot, ItemStack> entry : this.items.entrySet()) {
+-            ItemStack itemStack = entry.getValue();
+-            if (!itemStack.isEmpty()) {
+-                itemStack.inventoryTick(entity.level(), entity, entry.getKey());
++        // Evangelium - the slots in the map's own (ordinal) order, without an entry iterator per living entity per tick (~4% of the
++        // server's allocation)
++        for (EquipmentSlot slot : EVANGELIUM_SLOTS) {
++            ItemStack itemStack = this.items.get(slot);
++            if (itemStack != null && !itemStack.isEmpty()) {
++                itemStack.inventoryTick(entity.level(), entity, slot);
+             }
+         }
+     }

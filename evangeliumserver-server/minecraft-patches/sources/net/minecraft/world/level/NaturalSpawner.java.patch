@@ -171,10 +171,11 @@
                  canSpawn = spawnState.canSpawnForCategoryLocal(mobCategory, chunk.getPos());
              }
              if (canSpawn) {
-+                final long evangeliumStart = io.evangelium.server.spawn.SpawnStats.ON ? System.nanoTime() : 0L; // Evangelium - dev counters
-                 spawnCategoryForChunk(mobCategory, level, chunk, spawnState::canSpawn, spawnState::afterSpawn,
+-                spawnCategoryForChunk(mobCategory, level, chunk, spawnState::canSpawn, spawnState::afterSpawn,
 -                    maxSpawns, level.paperConfig().entities.spawning.perPlayerMobSpawns ? level.getChunkSource().chunkMap::updatePlayerMobTypeMap : null);
-+                    maxSpawns, level.paperConfig().entities.spawning.perPlayerMobSpawns ? level.getChunkSource().chunkMap::updatePlayerMobTypeMapAtomic : null); // Evangelium - atomic: regions and helpers spawn at the same time
++                final long evangeliumStart = io.evangelium.server.spawn.SpawnStats.ON ? System.nanoTime() : 0L; // Evangelium - dev counters
++                spawnCategoryForChunk(mobCategory, level, chunk, spawnState.evangeliumCanSpawn, spawnState.evangeliumAfterSpawn, // Evangelium - made once per state, not per chunk and category every tick
++                    maxSpawns, level.paperConfig().entities.spawning.perPlayerMobSpawns ? level.getChunkSource().chunkMap.evangeliumUpdatePlayerMobTypeMapAtomic : null); // Evangelium - atomic: regions and helpers spawn at the same time
                  // Paper end - Optional per player mob spawns
 +                if (io.evangelium.server.spawn.SpawnStats.ON) io.evangelium.server.spawn.SpawnStats.add(mobCategory, io.evangelium.server.spawn.SpawnStats.NANOS, System.nanoTime() - evangeliumStart); // Evangelium - dev counters
              }
@@ -329,10 +330,12 @@
              && SpawnPlacements.checkSpawnRules(entityType, level, EntitySpawnReason.NATURAL, pos, level.random)
              && level.noCollision(entityType.getSpawnAABB(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5));
          return success ? PreSpawnStatus.SUCCESS : PreSpawnStatus.FAIL; // Paper - PreCreatureSpawnEvent
-@@ -574,14 +_,49 @@
+@@ -574,14 +_,51 @@
      }
  
      public static class SpawnState {
++        final NaturalSpawner.SpawnPredicate evangeliumCanSpawn = this::canSpawn; // Evangelium - one each per state (~4% of the server's allocation as new lambdas per call)
++        final NaturalSpawner.AfterSpawnCallback evangeliumAfterSpawn = this::afterSpawn; // Evangelium
 +        private volatile long[] evangeliumPlayerChunks; // Evangelium - near-first spawning: the distinct chunks players stand in, this spawn tick
 +
 +        long[] evangeliumPlayerChunks(ServerLevel level) { // built once by the first region thread that needs it (a race only builds it twice)

@@ -11,3 +11,11 @@
              } else {
                  level.addFreshEntity(itemEntity);
              }
+@@ -555,6 +_,7 @@
+     }
+ 
+     public void updateEntityMovementAfterFallOn(BlockGetter level, Entity entity) {
++        if (entity.getDeltaMovement().y == 0.0) return; // Evangelium - already no vertical speed: the same vector, without a new one per move (~4% of the server's allocation)
+         entity.setDeltaMovement(entity.getDeltaMovement().multiply(1.0, 0.0, 1.0));
+     }
+ 

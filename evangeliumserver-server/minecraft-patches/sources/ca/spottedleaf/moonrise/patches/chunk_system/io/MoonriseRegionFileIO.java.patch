@@ -1,0 +1,38 @@
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java
+@@ -1181,8 +_,11 @@
+                 this.currentTask = task;
+             }
+ 
+-            inProgressWrite.addToWaiters(this, (final CompoundTag data, final Throwable throwable) -> {
+-                task.queue();
++            inProgressWrite.addToWaiters(this, new InProgressWrite.IgnoresData() { // Evangelium - it only queues the compression: no copy of the chunk for it
++                @Override
++                public void accept(final CompoundTag data, final Throwable throwable) {
++                    task.queue();
++                }
+             });
+         }
+ 
+@@ -1364,6 +_,12 @@
+ 
+         private static final class InProgressWrite {
+ 
++            // Evangelium start - a waiter that never reads the data: syncAccept used to deep-copy the whole chunk tag (long arrays
++            // and all) for the write's own compression waiter on every save, ~8% of the server's allocation with 120 players
++            interface IgnoresData extends BiConsumer<CompoundTag, Throwable> {
++            }
++            // Evangelium end
++
+             private static final Logger LOGGER = LoggerFactory.getLogger(InProgressWrite.class);
+ 
+             private CompoundTag value;
+@@ -1399,7 +_,7 @@
+ 
+             private void syncAccept(final ChunkIOTask task, final BiConsumer<CompoundTag, Throwable> consumer, final CompoundTag value, final Throwable throwable) {
+                 try {
+-                    consumer.accept(value == null ? null : value.copy(), throwable);
++                    consumer.accept(value == null || consumer instanceof IgnoresData ? value : value.copy(), throwable); // Evangelium
+                 } catch (final Throwable thr) {
+                     LOGGER.error("Callback " + ConcurrentUtil.genericToString(consumer) + " failed to handle chunk data (write) for task " + task.toString(), thr);
+                 }
