@@ -50,7 +50,7 @@
      private final Long2ByteMap chunkTypeCache = new Long2ByteOpenHashMap();
      // Paper - rewrite chunk system
      public int serverViewDistance;
-@@ -252,9 +_,35 @@
+@@ -252,9 +_,36 @@
  
          final ServerPlayer[] backingSet = inRange.getRawDataUnchecked();
          for (int i = 0, len = inRange.size(); i < len; i++) {
@@ -65,6 +65,7 @@
 +    // Evangelium start - updatePlayerMobTypeMap for the parallel spawn-state count: the same players, counted atomically
 +    private static final java.lang.invoke.VarHandle EVANGELIUM_INT_ARRAY = java.lang.invoke.MethodHandles.arrayElementVarHandle(int[].class);
 +
++    public final java.util.function.Consumer<Entity> evangeliumUpdatePlayerMobTypeMapAtomic = this::updatePlayerMobTypeMapAtomic; // Evangelium - one instance, not one per spawn call
 +    public void updatePlayerMobTypeMapAtomic(final Entity entity) {
 +        if (!this.level.paperConfig().entities.spawning.perPlayerMobSpawns) {
 +            return;
