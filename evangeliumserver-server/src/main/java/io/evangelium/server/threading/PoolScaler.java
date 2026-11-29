@@ -10,10 +10,9 @@ import net.minecraft.server.level.ServerLevel;
 /**
  * The chunk worker pool (generation, loading, compression, saving) and the chunk I/O pool sized by need instead of a fixed count
  * (owner, 2026-11-29: "make everything scale"). Once a second: a pool with runnable work waiting grows by one thread, up to the count
- * the launcher configured; one with nothing waiting for 5 seconds shrinks by one, down to one. The worker pool also follows the tick:
- * it does not grow while the 5 s MSPT is at or over {@link #GROW_BELOW_MS}, shrinks by one over {@link #SHRINK_ABOVE_MS} and halves
- * over {@link #HALVE_ABOVE_MS}, so world generation never takes the cores the tick needs (in a 4-core test it took half the CPU).
- * The I/O pool only follows its backlog: waiting on the disk costs no CPU. Off with -Devangeliumserver.poolScaler=false.
+ * the launcher configured; one with nothing waiting for 5 seconds shrinks by one, down to one. Neither follows the tick: a tick slowed
+ * by waiting for chunk work would take threads from that work and spiral (seen in a fresh-terrain test); the tick is kept first by
+ * the CPU priority ladder instead (ThreadPriorities: chunk workers at nice 4, I/O at 2). Off with -Devangeliumserver.poolScaler=false.
  */
 public final class PoolScaler {
 
@@ -76,7 +75,10 @@ public final class PoolScaler {
                     }
                     var data = server.getMSPTData5s();
                     double mspt = data == null ? 0 : data.avg();
-                    apply(MoonriseCommon.WORKER_POOL, workers, workers.next(gen, mspt, true));
+                    // backlog only: a tick that waits for chunk work (a sync load, a teleport into new land) would otherwise take threads
+                    // from the very work it waits for and slow itself down further; the priority ladder (workers at nice 4) keeps generation
+                    // from taking the tick's CPU instead
+                    apply(MoonriseCommon.WORKER_POOL, workers, workers.next(gen, mspt, false));
                     apply(MoonriseCommon.IO_POOL, io, io.next(disk, mspt, false));
                 } catch (InterruptedException e) {
                     return;
