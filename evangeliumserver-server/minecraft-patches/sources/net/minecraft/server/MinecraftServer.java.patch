@@ -92,7 +92,7 @@
          Util.shutdownExecutors();
          this.onServerExit();
          // Paper end - Improved watchdog support - move final shutdown items here
-@@ -1275,11 +_,14 @@
+@@ -1275,13 +_,17 @@
              // Paper start
              LOGGER.info("Running delayed init tasks");
              new io.papermc.paper.threadedregions.RegionizedServerInitEvent().callEvent(); // Call Folia init event
@@ -106,7 +106,10 @@
 +            io.evangelium.server.threading.OnDemandRegionAccess.endServerTick(); // Evangelium - plugin compatibility: startup (onEnable, world loads) may have taken the world
              final long actualDoneTimeMs = System.currentTimeMillis() - org.bukkit.craftbukkit.Main.BOOT_TIME.toEpochMilli(); // Paper - Improve startup message
              LOGGER.info("Done ({})! For help, type \"help\"", String.format(java.util.Locale.ROOT, "%.3fs", actualDoneTimeMs / 1000.00D)); // Paper - Improve startup message
++            io.evangelium.server.threading.PoolScaler.start(this); // Evangelium - chunk worker and I/O pools sized by need
              this.hasStarted = true;
+             org.spigotmc.WatchdogThread.tick();
+             // Paper end
 @@ -1327,7 +_,7 @@
                          org.purpurmc.purpur.PurpurConfig.tpsCatchup ? io.papermc.paper.configuration.GlobalConfiguration.get().misc.catchupTicks.or(5) : 1 // Purpur - Configurable TPS Catchup
                      );
