@@ -15,6 +15,40 @@
  import io.papermc.paper.FeatureHooks;
  import io.papermc.paper.connection.PlayerGameConnection;
  import io.papermc.paper.connection.PluginMessageBridgeImpl;
+@@ -667,14 +_,33 @@
+         this.getHandle().connection.send(packet);
+     }
+ 
++    // Evangelium start - kick from a plugin's own thread
++    /**
++     * A kick from a thread that is not a tick thread (a plugin's database thread or ForkJoin pool: LibertyBans bans from there) ran
++     * into "Asynchronous player kick!": the ban was stored, the player stayed. It runs on the player's own thread instead; nothing waits
++     * for it (a kick returns nothing). Tick threads and the main thread kick at once, as before. Off with -Devangeliumserver.asyncKicks=false.
++     */
++    private static final boolean ASYNC_KICKS = Boolean.parseBoolean(System.getProperty("evangeliumserver.asyncKicks", "true"));
++
++    private boolean evangelium$kickLater(final Runnable kick) {
++        if (!ASYNC_KICKS || ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()) {
++            return false;
++        }
++        this.taskScheduler.schedule((final net.minecraft.world.entity.Entity e) -> kick.run(), null, 1L);
++        return true;   // gone meanwhile (retired): nothing to kick
++    }
++    // Evangelium end - kick from a plugin's own thread
++
+     @Override
+     public void kickPlayer(String message) {
++        if (this.evangelium$kickLater(() -> this.kickPlayer(message))) return; // Evangelium - kick from a plugin's own thread
+         org.spigotmc.AsyncCatcher.catchOp("player kick"); // Spigot
+         this.getHandle().connection.disconnect(CraftChatMessage.fromStringOrEmpty(message, true), org.bukkit.event.player.PlayerKickEvent.Cause.PLUGIN); // Paper - kick event cause
+     }
+ 
+     @Override
+     public void kick(net.kyori.adventure.text.Component message, org.bukkit.event.player.PlayerKickEvent.Cause cause) {
++        if (this.evangelium$kickLater(() -> this.kick(message, cause))) return; // Evangelium - kick from a plugin's own thread
+         org.spigotmc.AsyncCatcher.catchOp("player kick");
+         final ServerGamePacketListenerImpl connection = this.getHandle().connection;
+         if (connection != null) {
 @@ -1467,9 +_,12 @@
              return CraftLocation.toBukkit(respawnData.pos(), world, respawnData.yaw(), respawnData.pitch());
          }
