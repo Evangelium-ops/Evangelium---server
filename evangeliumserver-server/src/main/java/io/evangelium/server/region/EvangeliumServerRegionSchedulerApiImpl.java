@@ -38,6 +38,7 @@ public class EvangeliumServerRegionSchedulerApiImpl implements RegionScheduler {
         Validate.notNull(plugin, "Plugin may not be null");
         Validate.notNull(world, "World may not be null");
         Validate.notNull(task, "Task may not be null");
+        if (initialDelayTicks == 0) initialDelayTicks = 1;  // Evangelium - 0 means next tick, as in the Bukkit scheduler (InvSee++ disabled itself on 0)
         if (initialDelayTicks <= 0) {
             throw new IllegalArgumentException("Initial delay ticks may not be <= 0");
         }
