@@ -30,6 +30,13 @@ public final class PacketFraming {
 
     /** 3 bytes for the frame length (max 2^21-1) + 1 byte for the "not compressed" data length 0. */
     public static final int HEADROOM = 4;
+    /**
+     * Chunk packets are encoded into a pooled heap buffer (one with a backing array) while this is on, so AntiFreecam reads the bytes
+     * where they are instead of copying every chunk packet (~3.5 GB of copies in 150 s with 30 players flying, 2026-12-01). The plugin
+     * turns it on when it starts and off when it stops; nothing else changes (the compressor copies heap input to direct memory itself
+     * when native compression needs it).
+     */
+    public static volatile boolean HEAP_CHUNKS;
     public static final boolean IN_PLACE = Boolean.parseBoolean(System.getProperty("evangeliumserver.packetFrameInPlace", "true"));
     public static final int SPLIT_MIN = Integer.getInteger("evangeliumserver.packetFrameSplitMin", 4096);
     public static final boolean VERIFY = Boolean.getBoolean("evangeliumserver.packetFrameVerify");

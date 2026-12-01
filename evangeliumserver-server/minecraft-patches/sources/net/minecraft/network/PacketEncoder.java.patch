@@ -23,7 +23,7 @@
              if (LOGGER.isDebugEnabled()) {
                  LOGGER.debug(
                      Connection.PACKET_SENT_MARKER, "OUT: [{}:{}] {} -> {} bytes", this.protocolInfo.id().id(), packetType, packet.getClass().getName(), i
-@@ -50,6 +_,28 @@
+@@ -50,6 +_,29 @@
              ProtocolSwapHandler.handleOutboundTerminalPacket(channelHandlerContext, packet);
          }
      }
@@ -39,6 +39,7 @@
 +
 +    @Override
 +    protected ByteBuf allocateBuffer(ChannelHandlerContext ctx, Packet<T> msg, boolean preferDirect) throws Exception {
++        if (io.evangelium.server.network.PacketFraming.HEAP_CHUNKS && msg instanceof net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket) preferDirect = false; // EvangeliumServer - AntiFreecam reads chunk packets in place
 +        if (!io.evangelium.server.network.PacketFraming.IN_PLACE) {
 +            return super.allocateBuffer(ctx, msg, preferDirect);
 +        }
