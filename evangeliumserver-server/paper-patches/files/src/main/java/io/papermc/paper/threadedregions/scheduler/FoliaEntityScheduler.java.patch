@@ -1,0 +1,27 @@
+--- a/src/main/java/io/papermc/paper/threadedregions/scheduler/FoliaEntityScheduler.java
++++ b/src/main/java/io/papermc/paper/threadedregions/scheduler/FoliaEntityScheduler.java
+@@ -52,9 +_,10 @@
+ 
+     @Override
+     public @Nullable ScheduledTask runDelayed(final Plugin plugin, final Consumer<ScheduledTask> task, final Runnable retired,
+-                                              final long delayTicks) {
++                                              long delayTicks) {
+         Objects.requireNonNull(plugin, "Plugin may not be null");
+         Objects.requireNonNull(task, "Task may not be null");
++        if (delayTicks == 0) delayTicks = 1;  // Evangelium - 0 means next tick, as in the Bukkit scheduler (InvSee++ disabled itself on 0)
+         if (delayTicks <= 0) {
+             throw new IllegalArgumentException("Delay ticks may not be <= 0");
+         }
+@@ -79,9 +_,11 @@
+ 
+     @Override
+     public @Nullable ScheduledTask runAtFixedRate(final Plugin plugin, final Consumer<ScheduledTask> task,
+-                                                  final Runnable retired, final long initialDelayTicks, final long periodTicks) {
++                                                  final Runnable retired, long initialDelayTicks, long periodTicks) {
+         Objects.requireNonNull(plugin, "Plugin may not be null");
+         Objects.requireNonNull(task, "Task may not be null");
++        if (initialDelayTicks == 0) initialDelayTicks = 1;  // Evangelium - 0 means next tick, as in the Bukkit scheduler (InvSee++ disabled itself on 0)
++        if (periodTicks == 0) periodTicks = 1;  // Evangelium - 0 means next tick, as in the Bukkit scheduler (InvSee++ disabled itself on 0)
+         if (initialDelayTicks <= 0) {
+             throw new IllegalArgumentException("Initial delay ticks may not be <= 0");
+         }
