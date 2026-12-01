@@ -162,11 +162,12 @@
          // Paper start - rewrite chunk system
          final Throwable crash = this.chunkSystemCrash;
          if (crash != null) {
-@@ -1787,18 +_,23 @@
+@@ -1787,18 +_,24 @@
      public final io.papermc.paper.threadedregions.EntityScheduler.EntitySchedulerTickList entitySchedulerTickList = new io.papermc.paper.threadedregions.EntityScheduler.EntitySchedulerTickList(); // Paper - optimise Folia entity scheduler
  
      protected void tickChildren(BooleanSupplier hasTimeLeft) {
 +        final long evangeliumTickStart = System.nanoTime(); // Evangelium - tick timings
++        io.evangelium.server.util.SlowTicks.start(evangeliumTickStart); // EvangeliumServer - slow tick recorder
          ProfilerFiller profilerFiller = Profiler.get();
          this.getPlayerList().getPlayers().forEach(serverPlayer1 -> serverPlayer1.connection.suspendFlushing());
 +        MinecraftServer.isBukkitSchedulerHearbeat = true; // EvangeliumServer
@@ -261,7 +262,7 @@
          profilerFiller.popPush("players");
          this.playerList.tick();
          profilerFiller.popPush("debugSubscribers");
-@@ -1887,11 +_,17 @@
+@@ -1887,11 +_,18 @@
  
          for (ServerPlayer serverPlayer : this.playerList.getPlayers()) {
              serverPlayer.connection.chunkSender.sendNextChunks(serverPlayer);
@@ -275,6 +276,7 @@
 +        final long evangeliumTickEnd = System.nanoTime();
 +        io.evangelium.server.util.TickTimings.add(io.evangelium.server.util.TickTimings.Phase.MAIN_AFTER_WORLDS, evangeliumTickEnd - evangeliumWorldsEnd);
 +        io.evangelium.server.util.TickTimings.endTick(evangeliumTickEnd - evangeliumTickStart);
++        io.evangelium.server.util.SlowTicks.end(evangeliumTickEnd); // EvangeliumServer - slow tick recorder
 +        // Evangelium end - tick timings
      }
  
