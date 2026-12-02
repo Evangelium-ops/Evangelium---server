@@ -60,6 +60,26 @@ public final class OnDemandRegionAccess {
         failedThisTick.clear();
     }
 
+    /**
+     * Runs {@code task} on the Server thread with the on-demand window open, for work the Server thread does between ticks on
+     * someone's behalf (RCON commands go through executeBlocking: /summon from RCON failed with "Cannot add entity off-main thread",
+     * 2026-12-02). What it takes is given back right after, so between ticks nothing stays held. Elsewhere it just runs the task.
+     */
+    public static void runInServerWindow(Runnable task) {
+        if (!isServerThread() || serverWindow) {
+            task.run();
+            return;
+        }
+        serverWindow = true;
+        try {
+            task.run();
+        } finally {
+            releaseServerThread();
+            serverWindow = false;
+            failedThisTick.clear();
+        }
+    }
+
     /** MinecraftServer: right before tickServer. */
     public static void beginServerTick() {
         if (isServerThread()) {
