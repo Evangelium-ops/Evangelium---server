@@ -249,7 +249,7 @@
 +            future = TeleportTransition.createDefaultAsync(this, postTeleportTransition); // EvangeliumServer - respawn async
          }
  
-+        return future.thenApply(teleportTransition -> { // EvangeliumServer - respawn async
++        return future.thenCompose(teleportTransition -> this.evangelium$onPlayerThread(() -> { // EvangeliumServer - respawn async; Evangelium - on the player's own thread
          org.bukkit.entity.Player respawnPlayer = this.getBukkitEntity();
          org.bukkit.Location location = org.bukkit.craftbukkit.util.CraftLocation.toBukkit(
              teleportTransition.position(),
@@ -275,7 +275,7 @@
          }
          // Paper end - consume anchor charge if location hasn't changed
          location = respawnEvent.getRespawnLocation();
-@@ -1430,10 +_,11 @@
+@@ -1430,11 +_,39 @@
                  teleportTransition.postTeleportTransition(),
                  teleportTransition.cause()
              ),
@@ -285,10 +285,39 @@
 +            isAnchorSpawn.get() // EvangeliumServer - respawn async
          );
          // CraftBukkit end
-+        }); // EvangeliumServer - respawn async
-     }
+-    }
++        })); // EvangeliumServer - respawn async; Evangelium
++    }
++
++    // Evangelium start - respawn event on the player's own thread
++    /**
++     * The respawn search can finish on the Server thread (it polls chunk tasks while the regions tick), and PlayerRespawnEvent ran
++     * there: a plugin giving items on respawn failed "Player inventory modification" (BlissGems on a live server, 2026-12-02). Runs
++     * {@code body} at once when this thread owns the player's region, else on the player's own thread (entity scheduler, next tick);
++     * if the player is no longer scheduled, at once as before.
++     */
++    private <T> CompletableFuture<T> evangelium$onPlayerThread(java.util.function.Supplier<T> body) {
++        if (ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this)) {
++            return CompletableFuture.completedFuture(body.get());
++        }
++        CompletableFuture<T> done = new CompletableFuture<>();
++        Runnable run = () -> {
++            if (done.isDone()) return;
++            try {
++                done.complete(body.get());
++            } catch (Throwable t) {
++                done.completeExceptionally(t);
++            }
++        };
++        if (!this.getBukkitEntity().taskScheduler.schedule((Entity e) -> run.run(), (Entity e) -> run.run(), 1L)) {
++            run.run();
++        }
++        return done;
++    }
++    // Evangelium end - respawn event on the player's own thread
  
      public boolean isReceivingWaypoints() {
+         return this.getAttributeValue(Attributes.WAYPOINT_RECEIVE_RANGE) > 0.0;
 @@ -1454,7 +_,7 @@
          super.onAttributeUpdated(attribute);
      }
