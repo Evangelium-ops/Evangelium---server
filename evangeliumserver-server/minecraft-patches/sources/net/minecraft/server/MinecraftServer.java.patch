@@ -145,6 +145,45 @@
          this.mayHaveDelayedTasks = mayHaveMoreTasks;
          return mayHaveMoreTasks;
      }
+@@ -1587,13 +_,37 @@
+         return false;
+     }
+ 
++    // Evangelium start - a paused (empty) server wakes up for a joining player
++    /**
++     * Someone is logging in, configuring or joining. While the server sleeps for being empty the regions do not tick, and a joining
++     * player is placed by its spawn region's tasks: the join never finished, the client timed out and the server stayed asleep (every
++     * join after an empty minute failed, 2026-12-02). Status pings are left out (they do not wake it).
++     */
++    private boolean evangelium$someoneJoining() {
++        net.minecraft.server.network.ServerConnectionListener listener = this.getConnection();
++        if (listener == null) return false;
++        java.util.List<net.minecraft.network.Connection> connections = listener.getConnections();
++        synchronized (connections) {
++            for (net.minecraft.network.Connection c : connections) {
++                net.minecraft.network.PacketListener l = c.getPacketListener();
++                if (l instanceof net.minecraft.server.network.ServerLoginPacketListenerImpl
++                        || l instanceof net.minecraft.server.network.ServerConfigurationPacketListenerImpl
++                        || l instanceof net.minecraft.server.network.ServerGamePacketListenerImpl) {
++                    return true;
++                }
++            }
++        }
++        return false;
++    }
++    // Evangelium end - a paused (empty) server wakes up for a joining player
++
+     protected void tickServer(final BooleanSupplier haveTime) {
+         org.spigotmc.WatchdogThread.tick(); // Spigot
+         long nano = Util.getNanos();
+         int emptyTickThreshold = this.pauseWhenEmptySeconds() * 20;
+         this.removeDisabledPluginsBlockingSleep(); // Paper - API to allow/disallow tick sleeping
+         if (emptyTickThreshold > 0) {
+-            if (this.playerList.getPlayerCount() == 0 && !this.tickRateManager.isSprinting() && this.pluginsBlockingSleep.isEmpty()) { // Paper - API to allow/disallow tick sleeping
++            if (this.playerList.getPlayerCount() == 0 && !this.tickRateManager.isSprinting() && this.pluginsBlockingSleep.isEmpty() && !this.evangelium$someoneJoining()) { // Paper - API to allow/disallow tick sleeping // Evangelium
+                 this.emptyTicks++;
+             } else {
+                 this.emptyTicks = 0;
 @@ -1606,7 +_,9 @@
                      this.autoSave();
                  }
