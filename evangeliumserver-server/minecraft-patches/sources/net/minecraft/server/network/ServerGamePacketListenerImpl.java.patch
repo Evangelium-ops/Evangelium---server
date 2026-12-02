@@ -93,11 +93,18 @@
              } else {
                  chatHandler.run();
              }
-@@ -3134,22 +_,26 @@
+@@ -3133,23 +_,34 @@
+         ServerboundClientCommandPacket.Action action = packet.getAction();
          switch (action) {
              case PERFORM_RESPAWN:
++                // Evangelium - one respawn at a time: while the async respawn looks for the spawn the player is still dead, and a second
++                // request started a second respawn (PlayerRespawnEvent twice: respawn rewards given twice, 2026-12-02)
++                if (this.evangelium$respawning) {
++                    return;
++                }
                  if (this.player.wonGame) {
-+                    this.server.getPlayerList().respawnAsync(this.player, true, Entity.RemovalReason.CHANGED_DIMENSION, RespawnReason.END_PORTAL).thenAccept(player -> { // CraftBukkit // EvangeliumServer - async respawn
++                    this.evangelium$respawning = true; // Evangelium
++                    this.server.getPlayerList().respawnAsync(this.player, true, Entity.RemovalReason.CHANGED_DIMENSION, RespawnReason.END_PORTAL).whenComplete((p, t) -> this.evangelium$respawning = false).thenAccept(player -> { // CraftBukkit // EvangeliumServer - async respawn // Evangelium
 +                    this.player = player; // EvangeliumServer - async respawn
                      this.player.wonGame = false;
 -                    this.player = this.server.getPlayerList().respawn(this.player, true, Entity.RemovalReason.CHANGED_DIMENSION, RespawnReason.END_PORTAL); // CraftBukkit
@@ -111,7 +118,8 @@
                      }
  
 -                    this.player = this.server.getPlayerList().respawn(this.player, false, Entity.RemovalReason.KILLED, RespawnReason.DEATH); // CraftBukkit
-+                    this.server.getPlayerList().respawnAsync(this.player, false, Entity.RemovalReason.KILLED, RespawnReason.DEATH).thenAccept(player -> { // CraftBukkit // EvangeliumServer - async respawn
++                    this.evangelium$respawning = true; // Evangelium
++                    this.server.getPlayerList().respawnAsync(this.player, false, Entity.RemovalReason.KILLED, RespawnReason.DEATH).whenComplete((p, t) -> this.evangelium$respawning = false).thenAccept(player -> { // CraftBukkit // EvangeliumServer - async respawn // Evangelium
 +                    this.player = player; // EvangeliumServer - async respawn
                      this.resetPosition();
                      this.restartClientLoadTimerAfterRespawn();
@@ -122,6 +130,15 @@
                  }
                  break;
              case REQUEST_STATS:
+@@ -3175,6 +_,8 @@
+         BuiltInRegistries.GAME_RULE.getResourceKey(rule).ifPresent(key -> values.put((ResourceKey<GameRule<?>>)key, rule.serialize(gameRules.get(rule))));
+     }
+ 
++    private volatile boolean evangelium$respawning; // Evangelium - a respawn is in progress (see PERFORM_RESPAWN)
++
+     @Override
+     public void handleContainerClose(final ServerboundContainerClosePacket packet) {
+         // Paper start - Inventory close reason
 @@ -3692,7 +_,7 @@
          };
          List<String> lines = packet.lines().stream().map(lineLimiter).map(ChatFormatting::stripFormatting).collect(Collectors.toList());
