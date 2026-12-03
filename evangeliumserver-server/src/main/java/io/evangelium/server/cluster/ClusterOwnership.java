@@ -31,6 +31,9 @@ public final class ClusterOwnership {
     public static final int BLOCK_SHIFT = 5;
     private static volatile String defaultOwner = System.getProperty("evangeliumserver.cluster.default", SELF);
     private static final ConcurrentHashMap<Long, String> OWNERS = new ConcurrentHashMap<>();
+    // a busy block split among servers: quarters (16x16 chunks, "h:x,z") and eighths (8x8 chunks = one tick region, "e:x,z"), in their
+    // own coordinates; the finest entry covering a chunk owns it. Empty unless a crowd made the coordinator split a block.
+    private static final ConcurrentHashMap<Long, String> QUARTERS = new ConcurrentHashMap<>(), EIGHTHS = new ConcurrentHashMap<>();
 
     static {
         // the table from before a restart (EvangeliumGate saves it in the world folder): in effect from the first tick, not only once the
@@ -74,7 +77,10 @@ public final class ClusterOwnership {
 
     /** the key id of the server owning the overworld chunk */
     public static String ownerOf(final int chunkX, final int chunkZ) {
-        final String o = OWNERS.get(key(chunkX >> BLOCK_SHIFT, chunkZ >> BLOCK_SHIFT));
+        String o;
+        if (!EIGHTHS.isEmpty() && (o = EIGHTHS.get(key(chunkX >> 3, chunkZ >> 3))) != null) return o;
+        if (!QUARTERS.isEmpty() && (o = QUARTERS.get(key(chunkX >> 4, chunkZ >> 4))) != null) return o;
+        o = OWNERS.get(key(chunkX >> BLOCK_SHIFT, chunkZ >> BLOCK_SHIFT));
         return o != null ? o : defaultOwner;
     }
 
@@ -139,6 +145,8 @@ public final class ClusterOwnership {
         final StringBuilder b = new StringBuilder("*=").append(defaultOwner).append(';');
         if (!worldDataOwner.isEmpty()) b.append("@=").append(worldDataOwner).append(';');
         OWNERS.forEach((k, v) -> b.append((int) (k >> 32)).append(',').append((int) (long) k).append('=').append(v).append(';'));
+        QUARTERS.forEach((k, v) -> b.append("h:").append((int) (k >> 32)).append(',').append((int) (long) k).append('=').append(v).append(';'));
+        EIGHTHS.forEach((k, v) -> b.append("e:").append((int) (k >> 32)).append(',').append((int) (long) k).append('=').append(v).append(';'));
         return b.toString();
     }
 
@@ -147,7 +155,7 @@ public final class ClusterOwnership {
      * the old owner saved it completely, the new owner holds no stale copy and reads it fresh from disk.
      */
     public static void setOwners(final String table) {
-        final ConcurrentHashMap<Long, String> fresh = new ConcurrentHashMap<>();
+        final ConcurrentHashMap<Long, String> fresh = new ConcurrentHashMap<>(), quarters = new ConcurrentHashMap<>(), eighths = new ConcurrentHashMap<>();
         String def = defaultOwner, data = worldDataOwner;
         for (final String e : table.split(";")) {
             final int eq = e.indexOf('=');
@@ -162,17 +170,24 @@ public final class ClusterOwnership {
                 data = v;
                 continue;
             }
-            final int comma = k.indexOf(',');
+            final ConcurrentHashMap<Long, String> into = k.startsWith("h:") ? quarters : k.startsWith("e:") ? eighths : fresh;
+            final String c = into == fresh ? k : k.substring(2);
+            final int comma = c.indexOf(',');
             try {
-                fresh.put(key(Integer.parseInt(k.substring(0, comma).trim()), Integer.parseInt(k.substring(comma + 1).trim())), v);
+                into.put(key(Integer.parseInt(c.substring(0, comma).trim()), Integer.parseInt(c.substring(comma + 1).trim())), v);
             } catch (RuntimeException ignored) {
                 // a broken entry
             }
         }
         defaultOwner = def;
         worldDataOwner = data;
-        OWNERS.keySet().retainAll(fresh.keySet());
+        // finest first: a chunk passing from a block entry to a finer one is never briefly owned by the default in between
+        EIGHTHS.putAll(eighths);
+        QUARTERS.putAll(quarters);
         OWNERS.putAll(fresh);
+        OWNERS.keySet().retainAll(fresh.keySet());
+        QUARTERS.keySet().retainAll(quarters.keySet());
+        EIGHTHS.keySet().retainAll(eighths.keySet());
     }
 
     // ------------------------------------------------------------------ entity ids
@@ -338,7 +353,9 @@ public final class ClusterOwnership {
         try {
             final int bx = Integer.parseInt(name[1]), bz = Integer.parseInt(name[2]);
             if (!STALE.isEmpty()) for (final long k : STALE) if ((int) (k >> 32) >> BLOCK_SHIFT == bx && (int) k >> BLOCK_SHIFT == bz) return false;
-            return SELF.equals(ownerOf(bx << BLOCK_SHIFT, bz << BLOCK_SHIFT));
+            // every eighth of the block must be this server's (a split block's file holds other servers' chunks too)
+            for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) if (!SELF.equals(ownerOf((bx << BLOCK_SHIFT) + i * 8, (bz << BLOCK_SHIFT) + j * 8))) return false;
+            return true;
         } catch (NumberFormatException e) {
             return false;
         }
