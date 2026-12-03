@@ -52,6 +52,41 @@ public final class ClusterOwnership {
         }
     }
 
+    /** blocks from the border within which changes are sent to the other server (its players see this far across) */
+    public static final int MIRROR_RANGE = Integer.getInteger("evangeliumserver.cluster.mirrorRange", 48);
+    private static final java.util.concurrent.ConcurrentLinkedQueue<String> BORDER_CHANGES = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private static final java.util.concurrent.atomic.AtomicInteger QUEUED = new java.util.concurrent.atomic.AtomicInteger();
+
+    /**
+     * Every block change on owned ground near the border (LevelChunk.setBlockState: players, explosions, fluids, pistons, commands,
+     * plugins alike) is queued as "world|x|y|z|state"; EvangeliumGate drains it every tick (drainBorderChanges, by reflection) and
+     * sends it to the other server.
+     */
+    public static void noteBlockChange(final Level level, final net.minecraft.core.BlockPos pos, final net.minecraft.world.level.block.state.BlockState state) {
+        if (level.isClientSide() || level.dimension() != Level.OVERWORLD) return;
+        final int cx = pos.getX() >> 4;
+        if (cx < MIN_X || cx > MAX_X) return;
+        final long toBorder = Math.min(MIN_X == Integer.MIN_VALUE ? Long.MAX_VALUE : pos.getX() - ((long) MIN_X << 4),
+                MAX_X == Integer.MAX_VALUE ? Long.MAX_VALUE : (((long) MAX_X + 1) << 4) - pos.getX());
+        if (toBorder > MIRROR_RANGE || QUEUED.get() > 100_000) return;   // a runaway (a huge fill) must not eat the heap
+        BORDER_CHANGES.add(((ServerLevel) level).getWorld().getName() + "|" + pos.getX() + "|" + pos.getY() + "|" + pos.getZ() + "|"
+                + net.minecraft.commands.arguments.blocks.BlockStateParser.serialize(state));
+        QUEUED.incrementAndGet();
+    }
+
+    /** the queued border changes, joined by ';' (empty when none); called by EvangeliumGate */
+    public static String drainBorderChanges() {
+        final StringBuilder b = new StringBuilder();
+        String s;
+        int n = 0;
+        while (n < 5000 && (s = BORDER_CHANGES.poll()) != null) {
+            b.append(s).append(';');
+            n++;
+        }
+        QUEUED.addAndGet(-n);
+        return b.toString();
+    }
+
     /** whether this server ticks and saves the chunk */
     public static boolean owns(final ServerLevel level, final int chunkX, final int chunkZ) {
         if (!ACTIVE) return true;
