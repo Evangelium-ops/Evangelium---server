@@ -1,5 +1,13 @@
 --- a/net/minecraft/world/level/chunk/storage/RegionFileStorage.java
 +++ b/net/minecraft/world/level/chunk/storage/RegionFileStorage.java
+@@ -104,6 +_,7 @@
+ 
+         RegionFile ret = this.regionCache.getAndMoveToFirst(key);
+         if (ret != null) {
++            if (io.evangelium.server.cluster.ClusterOwnership.ACTIVE && !io.evangelium.server.cluster.ClusterOwnership.mayRepairRegionFile(ret.getPath())) ret.evangelium$refreshHeader(); // Evangelium - cluster mode: another server writes this file
+             return ret;
+         }
+ 
 @@ -153,7 +_,12 @@
  
          try { // Paper - implement RegionFileSizeException

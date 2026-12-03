@@ -3,40 +3,127 @@ package io.evangelium.server.cluster;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 
+import java.util.concurrent.ConcurrentHashMap;
+
 /**
- * Cluster mode, phase 1 (docs/one-world-cluster-plan-2026-12.md): several server processes share one world folder and each owns a
- * part of it. A server ticks and saves only what it owns; the rest can be loaded and shown to players, read-only.
+ * Cluster mode (docs/one-world-cluster-plan-2026-12.md): several server processes share one world folder and each owns blocks of it.
+ * A server ticks and saves only what it owns; the rest can be loaded and shown to players, read-only.
  *
- * Phase 1 is a static split of the overworld along chunk x (set at start):
- *   -Devangeliumserver.cluster.minChunkX / maxChunkX   owned chunk x range in the overworld (inclusive; default: everything)
- *   -Devangeliumserver.cluster.ownOtherWorlds=false    the nether, the end and other worlds belong to another server
+ * The overworld is cut into blocks of 32x32 chunks, which are exactly the region files (r.x.z.mca = block x,z), so a region file
+ * always has one owner. Who owns which block is a table every server of the cluster holds the same copy of (set by EvangeliumGate
+ * from the cluster coordinator, setOwners); blocks not in the table belong to the default owner.
+ *
+ *   -Devangeliumserver.cluster.self=<this server's key id>      turns cluster mode on
+ *   -Devangeliumserver.cluster.default=<key id>                 owner of blocks not in the table (until the coordinator says)
+ *   -Devangeliumserver.cluster.ownOtherWorlds=true|false        the nether, the end and other worlds (one server owns them)
  * Without these properties every server owns everything (normal servers are not affected).
- * The border should be a multiple of the region size so a region is never split.
  */
 public final class ClusterOwnership {
-    public static final boolean ACTIVE = System.getProperty("evangeliumserver.cluster.minChunkX") != null
-            || System.getProperty("evangeliumserver.cluster.maxChunkX") != null
-            || System.getProperty("evangeliumserver.cluster.ownOtherWorlds") != null;
-    private static final int MIN_X = Integer.getInteger("evangeliumserver.cluster.minChunkX", Integer.MIN_VALUE);
-    private static final int MAX_X = Integer.getInteger("evangeliumserver.cluster.maxChunkX", Integer.MAX_VALUE);
+    public static final String SELF = System.getProperty("evangeliumserver.cluster.self");
+    public static final boolean ACTIVE = SELF != null && !SELF.isBlank();
     private static final boolean OTHER_WORLDS = !"false".equals(System.getProperty("evangeliumserver.cluster.ownOtherWorlds"));
+    /** 32 chunks = one region file */
+    public static final int BLOCK_SHIFT = 5;
+    private static volatile String defaultOwner = System.getProperty("evangeliumserver.cluster.default", SELF);
+    private static final ConcurrentHashMap<Long, String> OWNERS = new ConcurrentHashMap<>();
 
     private ClusterOwnership() {
     }
 
-    /**
-     * The world folder's lock file. Cluster servers share the folder, so each locks its own file named after the part it owns: two
-     * copies of the same server still cannot open the world at once.
-     */
-    public static String lockFileName() {
-        if (!ACTIVE) return "session.lock";
-        return "session-" + (MIN_X == Integer.MIN_VALUE ? "min" : MIN_X) + "_" + (MAX_X == Integer.MAX_VALUE ? "max" : MAX_X) + (OTHER_WORLDS ? "_all" : "") + ".lock";
+    private static long key(final int bx, final int bz) {
+        return ((long) bx << 32) | (bz & 0xFFFFFFFFL);
+    }
+
+    /** the key id of the server owning the overworld chunk */
+    public static String ownerOf(final int chunkX, final int chunkZ) {
+        final String o = OWNERS.get(key(chunkX >> BLOCK_SHIFT, chunkZ >> BLOCK_SHIFT));
+        return o != null ? o : defaultOwner;
+    }
+
+    /** whether this server ticks and saves the chunk */
+    public static boolean owns(final ServerLevel level, final int chunkX, final int chunkZ) {
+        if (!ACTIVE) return true;
+        if (level.dimension() != Level.OVERWORLD) return OTHER_WORLDS;
+        return SELF.equals(ownerOf(chunkX, chunkZ));
+    }
+
+    /** the same for a region (8x8 chunks always lie inside one block) */
+    public static boolean ownsRegion(final ServerLevel level, final int regionX, final int regionZ) {
+        if (!ACTIVE) return true;
+        return owns(level, regionX << io.evangelium.server.region.RegionPos.REGION_SHIFT, regionZ << io.evangelium.server.region.RegionPos.REGION_SHIFT);
+    }
+
+    // ------------------------------------------------------------------ for EvangeliumGate (by reflection: it is built against the Paper API)
+
+    /** overworld only; other worlds by ownOtherWorlds */
+    public static boolean ownsChunk(final boolean overworld, final int chunkX, final int chunkZ) {
+        if (!ACTIVE) return true;
+        if (!overworld) return OTHER_WORLDS;
+        return SELF.equals(ownerOf(chunkX, chunkZ));
+    }
+
+    /** the owner of the overworld chunk, as a key id */
+    public static String owner(final int chunkX, final int chunkZ) {
+        return ownerOf(chunkX, chunkZ);
+    }
+
+    /** whether a block position is within {@code range} blocks of a block owned by another server (the ghost zone) */
+    public static boolean nearBorder(final int x, final int z, final int range) {
+        if (!ACTIVE) return false;
+        final String here = ownerOf(x >> 4, z >> 4);
+        for (int dx = -range; dx <= range; dx += range) {
+            for (int dz = -range; dz <= range; dz += range) {
+                if (!here.equals(ownerOf((x + dx) >> 4, (z + dz) >> 4))) return true;
+            }
+        }
+        return false;
+    }
+
+    /** the whole table as "bx,bz=owner;..." plus the default as "*=owner" */
+    public static String owners() {
+        final StringBuilder b = new StringBuilder("*=").append(defaultOwner).append(';');
+        OWNERS.forEach((k, v) -> b.append((int) (k >> 32)).append(',').append((int) (long) k).append('=').append(v).append(';'));
+        return b.toString();
     }
 
     /**
-     * Whether this server may repair (rewrite the header of) a region file. Not for a file with any chunk another server owns: that
-     * server writes the file, and a header read here earlier is stale, so a "repair" would corrupt it (seen 2026-12-03: West read East's
-     * r.0.0.mca and wanted to recalculate it). shortcut: reads of such files can still see stale data; phase 3 streams chunks instead.
+     * Replaces the table ("bx,bz=owner;...;*=default"). The coordinator only changes the owner of a block that no server has loaded:
+     * the old owner saved it completely, the new owner holds no stale copy and reads it fresh from disk.
+     */
+    public static void setOwners(final String table) {
+        final ConcurrentHashMap<Long, String> fresh = new ConcurrentHashMap<>();
+        String def = defaultOwner;
+        for (final String e : table.split(";")) {
+            final int eq = e.indexOf('=');
+            if (eq <= 0) continue;
+            final String k = e.substring(0, eq), v = e.substring(eq + 1).trim();
+            if (v.isEmpty()) continue;
+            if (k.equals("*")) {
+                def = v;
+                continue;
+            }
+            final int comma = k.indexOf(',');
+            try {
+                fresh.put(key(Integer.parseInt(k.substring(0, comma).trim()), Integer.parseInt(k.substring(comma + 1).trim())), v);
+            } catch (RuntimeException ignored) {
+                // a broken entry
+            }
+        }
+        defaultOwner = def;
+        OWNERS.keySet().retainAll(fresh.keySet());
+        OWNERS.putAll(fresh);
+    }
+
+    // ------------------------------------------------------------------ files
+
+    /** The world folder's lock file: cluster servers share the folder, each locks its own (two copies of one server still cannot). */
+    public static String lockFileName() {
+        return ACTIVE ? "session-" + SELF + ".lock" : "session.lock";
+    }
+
+    /**
+     * Whether this server may repair (rewrite the header of) a region file: only one it owns (a region file is one block). Another
+     * server writes the others; a header read here earlier is stale and a "repair" would corrupt it (seen 2026-12-03).
      */
     public static boolean mayRepairRegionFile(final java.nio.file.Path path) {
         if (!ACTIVE) return true;
@@ -45,30 +132,27 @@ public final class ClusterOwnership {
         final String[] name = path.getFileName().toString().split("\\.");   // r.<x>.<z>.mca
         if (name.length != 4) return false;
         try {
-            final int rx = Integer.parseInt(name[1]);
-            return (long) rx * 32 >= MIN_X && (long) rx * 32 + 31 <= MAX_X;
+            return SELF.equals(ownerOf(Integer.parseInt(name[1]) << BLOCK_SHIFT, Integer.parseInt(name[2]) << BLOCK_SHIFT));
         } catch (NumberFormatException e) {
             return false;
         }
     }
 
-    /** blocks from the border within which changes are sent to the other server (its players see this far across) */
+    // ------------------------------------------------------------------ border block changes (phase 2)
+
+    /** blocks from a border within which changes are sent to the other servers (their players see this far across) */
     public static final int MIRROR_RANGE = Integer.getInteger("evangeliumserver.cluster.mirrorRange", 48);
     private static final java.util.concurrent.ConcurrentLinkedQueue<String> BORDER_CHANGES = new java.util.concurrent.ConcurrentLinkedQueue<>();
     private static final java.util.concurrent.atomic.AtomicInteger QUEUED = new java.util.concurrent.atomic.AtomicInteger();
 
     /**
-     * Every block change on owned ground near the border (LevelChunk.setBlockState: players, explosions, fluids, pistons, commands,
-     * plugins alike) is queued as "world|x|y|z|state"; EvangeliumGate drains it every tick (drainBorderChanges, by reflection) and
-     * sends it to the other server.
+     * Every block change on owned ground near a border (LevelChunk.setBlockState: players, explosions, fluids, pistons, commands,
+     * plugins alike) is queued as "world|x|y|z|state"; EvangeliumGate drains it every tick (drainBorderChanges) and sends it on.
      */
     public static void noteBlockChange(final Level level, final net.minecraft.core.BlockPos pos, final net.minecraft.world.level.block.state.BlockState state) {
         if (level.isClientSide() || level.dimension() != Level.OVERWORLD) return;
-        final int cx = pos.getX() >> 4;
-        if (cx < MIN_X || cx > MAX_X) return;
-        final long toBorder = Math.min(MIN_X == Integer.MIN_VALUE ? Long.MAX_VALUE : pos.getX() - ((long) MIN_X << 4),
-                MAX_X == Integer.MAX_VALUE ? Long.MAX_VALUE : (((long) MAX_X + 1) << 4) - pos.getX());
-        if (toBorder > MIRROR_RANGE || QUEUED.get() > 100_000) return;   // a runaway (a huge fill) must not eat the heap
+        if (!SELF.equals(ownerOf(pos.getX() >> 4, pos.getZ() >> 4))) return;
+        if (!nearBorder(pos.getX(), pos.getZ(), MIRROR_RANGE) || QUEUED.get() > 100_000) return;   // a runaway (a huge fill) must not eat the heap
         BORDER_CHANGES.add(((ServerLevel) level).getWorld().getName() + "|" + pos.getX() + "|" + pos.getY() + "|" + pos.getZ() + "|"
                 + net.minecraft.commands.arguments.blocks.BlockStateParser.serialize(state));
         QUEUED.incrementAndGet();
@@ -85,18 +169,5 @@ public final class ClusterOwnership {
         }
         QUEUED.addAndGet(-n);
         return b.toString();
-    }
-
-    /** whether this server ticks and saves the chunk */
-    public static boolean owns(final ServerLevel level, final int chunkX, final int chunkZ) {
-        if (!ACTIVE) return true;
-        if (level.dimension() != Level.OVERWORLD) return OTHER_WORLDS;
-        return chunkX >= MIN_X && chunkX <= MAX_X;
-    }
-
-    /** the same for a region (its first chunk; borders are region aligned) */
-    public static boolean ownsRegion(final ServerLevel level, final int regionX, final int regionZ) {
-        if (!ACTIVE) return true;
-        return owns(level, regionX << io.evangelium.server.region.RegionPos.REGION_SHIFT, regionZ << io.evangelium.server.region.RegionPos.REGION_SHIFT);
     }
 }
