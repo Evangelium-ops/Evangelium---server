@@ -17,6 +17,16 @@
              return gameprofile;
          }
          // Paper end - Add Velocity IP Forwarding Support
+@@ -326,7 +_,8 @@
+         AsyncPlayerPreLoginEvent asyncEvent = new AsyncPlayerPreLoginEvent(playerName, address, rawAddress, uniqueId, this.transferred, profile, this.connection.hostname, this.paperLoginConnection); // Paper
+         server.getPluginManager().callEvent(asyncEvent);
+         profile = asyncEvent.getPlayerProfile();
+-        profile.complete(true); // Paper - setPlayerProfileAPI
++        // Evangelium: an offline-mode id (version 3) is never known to Mojang: asking only costs a request per join and hits the rate limit
++        if (profile.getId() == null || profile.getId().version() != 3) profile.complete(true); // Paper - setPlayerProfileAPI
+         gameprofile = com.destroystokyo.paper.profile.CraftPlayerProfile.asAuthlibCopy(profile);
+         playerName = gameprofile.name();
+         uniqueId = gameprofile.id();
 @@ -374,7 +_,7 @@
          if (io.papermc.paper.configuration.GlobalConfiguration.get().proxies.velocity.enabled && packet.transactionId() == this.velocityLoginMessageId) {
              ServerboundCustomQueryAnswerPacket.QueryAnswerPayload payload = (ServerboundCustomQueryAnswerPacket.QueryAnswerPayload)packet.payload();
