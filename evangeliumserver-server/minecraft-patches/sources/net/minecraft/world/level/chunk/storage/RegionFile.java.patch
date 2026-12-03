@@ -1,5 +1,49 @@
 --- a/net/minecraft/world/level/chunk/storage/RegionFile.java
 +++ b/net/minecraft/world/level/chunk/storage/RegionFile.java
+@@ -60,7 +_,8 @@
+ 
+     private boolean canRecalcHeader() {
+         // only chunk data has an embedded position and timestamp we can use to locate data
+-        return ca.spottedleaf.moonrise.patches.chunk_system.storage.RegionFileRecovery.isChunkStorage(this.info) && ca.spottedleaf.moonrise.patches.chunk_system.storage.RegionFileRecovery.getRegionFileCoordinates(this.path) != null;
++        return ca.spottedleaf.moonrise.patches.chunk_system.storage.RegionFileRecovery.isChunkStorage(this.info) && ca.spottedleaf.moonrise.patches.chunk_system.storage.RegionFileRecovery.getRegionFileCoordinates(this.path) != null
++            && io.evangelium.server.cluster.ClusterOwnership.mayRepairRegionFile(this.path); // Evangelium - cluster mode: never repair another server's file
+     }
+ 
+     private int readFully(final ByteBuffer buffer, long position) throws IOException {
+@@ -552,6 +_,33 @@
+         }
+     }
+ 
++    // Evangelium start - cluster mode: a file another server writes is read with a fresh table of contents
++    private volatile long evangelium$headerReadAt;
++
++    /**
++     * Re-reads the header (chunk offsets and timestamps) from disk, at most once a second. Only for files this server reads but does
++     * not own: their owner moves chunks inside the file, so a header read earlier points at the wrong sectors (seen 2026-12-03).
++     */
++    public void evangelium$refreshHeader() {
++        final long now = System.currentTimeMillis();
++        if (now - this.evangelium$headerReadAt < 1000L) return;
++        this.evangelium$headerReadAt = now;
++        synchronized (this) {
++            try {
++                final ByteBuffer fresh = ByteBuffer.allocate(8192);
++                if (this.file.read(fresh, 0L) == 8192) {
++                    fresh.flip();
++                    this.header.position(0);
++                    this.header.put(fresh);
++                    this.header.position(0);
++                }
++            } catch (IOException ignored) {
++                // keep the old header: a read error here is the same as before
++            }
++        }
++    }
++    // Evangelium end - cluster mode
++
+     public Path getPath() {
+         return this.path;
+     }
 @@ -629,7 +_,11 @@
          } else {
              JvmProfiler.INSTANCE.onRegionFileRead(this.info, pos, this.version, streamLength);

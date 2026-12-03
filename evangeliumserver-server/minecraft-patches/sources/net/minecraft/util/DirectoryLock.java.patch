@@ -1,0 +1,11 @@
+--- a/net/minecraft/util/DirectoryLock.java
++++ b/net/minecraft/util/DirectoryLock.java
+@@ -17,7 +_,7 @@
+     private static final ByteBuffer DUMMY;
+ 
+     public static DirectoryLock create(final Path dir) throws IOException {
+-        Path lockPath = dir.resolve("session.lock");
++        Path lockPath = dir.resolve(io.evangelium.server.cluster.ClusterOwnership.lockFileName()); // Evangelium - cluster mode: one lock per server
+         FileUtil.createDirectoriesSafe(dir);
+         FileChannel lockFile = FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+ 

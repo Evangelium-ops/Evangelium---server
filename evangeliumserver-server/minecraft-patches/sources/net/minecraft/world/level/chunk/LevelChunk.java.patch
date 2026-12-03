@@ -82,7 +82,7 @@
  
      @Override
      public void markUnsaved() {
-@@ -380,10 +_,15 @@
+@@ -380,10 +_,16 @@
          int localY = y & 15;
          int localZ = pos.getZ() & 15;
          BlockState oldState = section.setBlockState(localX, localY, localZ, state);
@@ -95,6 +95,7 @@
          }
  
 +        net.minecraft.world.entity.PhysicsCache.blockChanged(); // Evangelium - a block changed: this thread's movement caches start over
++        if (io.evangelium.server.cluster.ClusterOwnership.ACTIVE) io.evangelium.server.cluster.ClusterOwnership.noteBlockChange(this.level, pos, state); // Evangelium - cluster mode: border changes for the other servers
          Block newBlock = state.getBlock();
          this.heightmaps.get(Heightmap.Types.MOTION_BLOCKING).update(localX, y, localZ, state);
          this.heightmaps.get(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES).update(localX, y, localZ, state);

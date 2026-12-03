@@ -14,3 +14,11 @@
          } finally {
              writeData.output().close();
          }
+@@ -234,6 +_,7 @@
+             final Optional<RegionFile> cached = this.regionCache.getAndMoveToFirst(key);
+             if (cached != null) {
+                 if (cached.isPresent()) {
++                    if (io.evangelium.server.cluster.ClusterOwnership.ACTIVE && !io.evangelium.server.cluster.ClusterOwnership.mayRepairRegionFile(cached.get().getPath())) cached.get().evangelium$refreshHeader(); // Evangelium - cluster mode: another server writes this file
+                     return cached.get();
+                 }
+ 
