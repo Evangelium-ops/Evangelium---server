@@ -21,11 +21,43 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class ClusterOwnership {
     public static final String SELF = System.getProperty("evangeliumserver.cluster.self");
     public static final boolean ACTIVE = SELF != null && !SELF.isBlank();
-    private static final boolean OTHER_WORLDS = !"false".equals(System.getProperty("evangeliumserver.cluster.ownOtherWorlds"));
+    /**
+     * The world data owner: runs the nether, the end and other worlds, and is the only one that writes level.dat and the worlds' data
+     * folders (maps, raids, scoreboard...). "@" in the table, so failover can give it to a living server.
+     */
+    private static volatile String worldDataOwner = "false".equals(System.getProperty("evangeliumserver.cluster.ownOtherWorlds"))
+            ? System.getProperty("evangeliumserver.cluster.default", "") : SELF;
     /** 32 chunks = one region file */
     public static final int BLOCK_SHIFT = 5;
     private static volatile String defaultOwner = System.getProperty("evangeliumserver.cluster.default", SELF);
     private static final ConcurrentHashMap<Long, String> OWNERS = new ConcurrentHashMap<>();
+
+    static {
+        // the table from before a restart (EvangeliumGate saves it in the world folder): in effect from the first tick, not only once the
+        // gate has started (a server that lost its blocks to failover must not run them again until then)
+        if (ACTIVE) {
+            try {
+                final java.nio.file.Path f = java.nio.file.Path.of("world", "cluster-owners.txt");
+                if (java.nio.file.Files.isRegularFile(f)) setOwners(java.nio.file.Files.readString(f).trim());
+            } catch (final java.io.IOException | RuntimeException ignored) {
+                // no table: the start properties
+            }
+        }
+    }
+
+    private static boolean otherWorlds() {
+        return SELF.equals(worldDataOwner);
+    }
+
+    /** the server running the nether, the end and other worlds, and writing the world data */
+    public static String worldDataOwner() {
+        return worldDataOwner;
+    }
+
+    /** whether this server writes level.dat and the data folders (one writer: the world data owner) */
+    public static boolean writesWorldData() {
+        return !ACTIVE || otherWorlds();
+    }
     /**
      * Chunks loaded here while another server owned them (copies read before that server's last saves). When this server gains their
      * block they stay unowned (not ticked, never saved) until they unload; the next load reads them fresh from disk. EvangeliumGate marks
@@ -49,7 +81,7 @@ public final class ClusterOwnership {
     /** whether this server ticks and saves the chunk */
     public static boolean owns(final ServerLevel level, final int chunkX, final int chunkZ) {
         if (!ACTIVE) return true;
-        if (level.dimension() != Level.OVERWORLD) return OTHER_WORLDS;
+        if (level.dimension() != Level.OVERWORLD) return otherWorlds();
         return SELF.equals(ownerOf(chunkX, chunkZ)) && (STALE.isEmpty() || !STALE.contains(key(chunkX, chunkZ)));
     }
 
@@ -81,7 +113,7 @@ public final class ClusterOwnership {
     /** overworld only; other worlds by ownOtherWorlds */
     public static boolean ownsChunk(final boolean overworld, final int chunkX, final int chunkZ) {
         if (!ACTIVE) return true;
-        if (!overworld) return OTHER_WORLDS;
+        if (!overworld) return otherWorlds();
         return SELF.equals(ownerOf(chunkX, chunkZ)) && (STALE.isEmpty() || !STALE.contains(key(chunkX, chunkZ)));
     }
 
@@ -105,6 +137,7 @@ public final class ClusterOwnership {
     /** the whole table as "bx,bz=owner;..." plus the default as "*=owner" */
     public static String owners() {
         final StringBuilder b = new StringBuilder("*=").append(defaultOwner).append(';');
+        if (!worldDataOwner.isEmpty()) b.append("@=").append(worldDataOwner).append(';');
         OWNERS.forEach((k, v) -> b.append((int) (k >> 32)).append(',').append((int) (long) k).append('=').append(v).append(';'));
         return b.toString();
     }
@@ -115,7 +148,7 @@ public final class ClusterOwnership {
      */
     public static void setOwners(final String table) {
         final ConcurrentHashMap<Long, String> fresh = new ConcurrentHashMap<>();
-        String def = defaultOwner;
+        String def = defaultOwner, data = worldDataOwner;
         for (final String e : table.split(";")) {
             final int eq = e.indexOf('=');
             if (eq <= 0) continue;
@@ -123,6 +156,10 @@ public final class ClusterOwnership {
             if (v.isEmpty()) continue;
             if (k.equals("*")) {
                 def = v;
+                continue;
+            }
+            if (k.equals("@")) {
+                data = v;
                 continue;
             }
             final int comma = k.indexOf(',');
@@ -133,6 +170,7 @@ public final class ClusterOwnership {
             }
         }
         defaultOwner = def;
+        worldDataOwner = data;
         OWNERS.keySet().retainAll(fresh.keySet());
         OWNERS.putAll(fresh);
     }
@@ -151,7 +189,7 @@ public final class ClusterOwnership {
     public static boolean mayRepairRegionFile(final java.nio.file.Path path) {
         if (!ACTIVE) return true;
         final String p = path.toString().replace('\\', '/');
-        if (p.contains("/DIM-1/") || p.contains("/DIM1/") || p.contains("/dimensions/")) return OTHER_WORLDS;
+        if (p.contains("/DIM-1/") || p.contains("/DIM1/") || p.contains("/dimensions/")) return otherWorlds();
         final String[] name = path.getFileName().toString().split("\\.");   // r.<x>.<z>.mca
         if (name.length != 4) return false;
         try {

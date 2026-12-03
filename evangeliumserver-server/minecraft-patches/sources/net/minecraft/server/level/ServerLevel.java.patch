@@ -503,6 +503,39 @@
              passengerEntity.setOldPosAndRot();
              passengerEntity.tickCount++;
              passengerEntity.totalEntityAge++; // Paper - age-like counter for all entities
+@@ -1518,13 +_,13 @@
+             org.bukkit.Bukkit.getPluginManager().callEvent(new org.bukkit.event.world.WorldSaveEvent(this.getWorld()));
+         }
+ 
+-        if (doFull) {
++        if (doFull && io.evangelium.server.cluster.ClusterOwnership.writesWorldData()) { // Evangelium - cluster mode: one writer of the world data
+             this.saveLevelData(false);
+         }
+         // chunk autosave is already called by the ChunkSystem during unload processing (ChunkMap#processUnloads)
+         // Copied from save()
+         // CraftBukkit start - moved from MinecraftServer.saveChunks
+-        if (doFull) { // Paper
++        if (doFull && io.evangelium.server.cluster.ClusterOwnership.writesWorldData()) { // Paper // Evangelium - cluster mode: one writer of level.dat
+             this.serverLevelData.setCustomBossEvents(this.server.getCustomBossEvents().save(this.registryAccess()));
+             this.levelStorageAccess.saveDataTag(this.server.registryAccess(), this.serverLevelData, this.server.getPlayerList().getSingleplayerData());
+         }
+@@ -1545,7 +_,7 @@
+                 progress.progressStartNoAbort(Component.translatable("menu.savingLevel"));
+             }
+ 
+-            this.saveLevelData(flush);
++            if (io.evangelium.server.cluster.ClusterOwnership.writesWorldData()) this.saveLevelData(flush); // Evangelium - cluster mode: one writer of the world data
+             if (progress != null) {
+                 progress.progressStage(Component.translatable("menu.savingChunks"));
+             }
+@@ -1566,6 +_,7 @@
+         // CraftBukkit start - moved from MinecraftServer#saveAllChunks
+         ServerLevel serverLevel1 = this;
+ 
++        if (!io.evangelium.server.cluster.ClusterOwnership.writesWorldData()) return; // Evangelium - cluster mode: one writer of level.dat
+         this.serverLevelData.setCustomBossEvents(this.server.getCustomBossEvents().save(this.registryAccess()));
+         this.levelStorageAccess.saveDataTag(this.server.registryAccess(), this.serverLevelData, this.server.getPlayerList().getSingleplayerData());
+         // CraftBukkit end
 @@ -1710,8 +_,8 @@
          } else {
              if (entity instanceof net.minecraft.world.entity.item.ItemEntity itemEntity && itemEntity.getItem().isEmpty()) return false; // Paper - Prevent empty items from being added
