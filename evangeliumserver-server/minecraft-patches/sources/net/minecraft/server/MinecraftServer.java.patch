@@ -67,6 +67,14 @@
          this.forceTicks = true;
          // CraftBukkit end
          ChunkLoadCounter chunkLoadCounter = new ChunkLoadCounter();
+@@ -951,6 +_,7 @@
+     }
+ 
+     public void saveGlobalData(final boolean flush) {
++        if (!io.evangelium.server.cluster.ClusterOwnership.writesWorldData()) return; // Evangelium - cluster mode: one writer of level.dat and the global data
+         this.scoreboard.storeToSaveDataIfDirty(this.getDataStorage().computeIfAbsent(ScoreboardSaveData.TYPE));
+         // Paper end - split out global level data
+         GameProfile singleplayerProfile = this.getSingleplayerProfile();
 @@ -1009,6 +_,7 @@
  
          LOGGER.info("Stopping server");

@@ -505,6 +505,14 @@
              ProfilerFiller profiler = Profiler.get();
              profiler.push(entity.typeHolder()::getRegisteredName);
              profiler.incrementCounter("tickPassenger");
+@@ -1586,6 +_,7 @@
+     }
+ 
+     private void saveLevelData(final boolean sync) {
++        if (!io.evangelium.server.cluster.ClusterOwnership.writesWorldData()) return; // Evangelium - cluster mode: one writer of the world data
+         SavedDataStorage savedDataStorage = this.getChunkSource().getDataStorage();
+         savedDataStorage.computeIfAbsent(io.papermc.paper.world.saveddata.PaperWorldPDC.TYPE).setFrom(this.persistentDataContainer); // Paper
+         if (sync) {
 @@ -1723,8 +_,8 @@
          } else {
              if (entity instanceof net.minecraft.world.entity.item.ItemEntity item && item.getItem().isEmpty()) return false; // Paper - Prevent empty items from being added
