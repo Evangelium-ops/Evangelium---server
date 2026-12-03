@@ -235,6 +235,89 @@ public final class ClusterOwnership {
         ca.spottedleaf.moonrise.patches.chunk_system.io.MoonriseRegionFileIO.flush(((org.bukkit.craftbukkit.CraftWorld) world).getHandle());
     }
 
+    // ------------------------------------------------------------------ storage over the links (the default)
+
+    /**
+     * Storage: "link" (default) = every server keeps its own copy of the world; each saved chunk a server owns is sent to the others
+     * (replicate -> sink -> EvangeliumGate -> the launcher links), which write it into their copy (writeReplica). "shared" = all servers
+     * use one world folder (one machine, or a network share).
+     */
+    public static final boolean SHARED = ACTIVE && "shared".equals(System.getProperty("evangeliumserver.cluster.storage"));
+    public static final boolean LINK = ACTIVE && !SHARED;
+    private static volatile java.util.function.Consumer<String> replicaSink;
+    private static final ThreadLocal<Boolean> REPLICA_WRITE = new ThreadLocal<>();
+    private static final java.util.concurrent.ExecutorService REPLICATOR = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        final Thread t = new Thread(r, "Evangelium cluster replication");
+        t.setDaemon(true);
+        return t;
+    });
+
+    /** EvangeliumGate: where saved chunks go ("world|type|x|z|base64 of the compressed tag", type 0 blocks, 1 POI, 2 entities) */
+    public static void setReplicaSink(final java.util.function.Consumer<String> sink) {
+        replicaSink = sink;
+    }
+
+    /** whether this write is a replica from the owner (MoonriseRegionFileIO.scheduleSave lets it through) */
+    public static boolean replicaWrite() {
+        return Boolean.TRUE.equals(REPLICA_WRITE.get());
+    }
+
+    /** a chunk this server owns was saved: send it to the others (in save order, off the saving thread) */
+    public static void replicate(final ServerLevel level, final int type, final int chunkX, final int chunkZ, final net.minecraft.nbt.CompoundTag data) {
+        final java.util.function.Consumer<String> sink = replicaSink;
+        if (!LINK || sink == null || data == null || replicaWrite()) return;
+        final String world = level.getWorld().getName();
+        REPLICATOR.execute(() -> {
+            try {
+                final java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                net.minecraft.nbt.NbtIo.writeCompressed(data, out);
+                sink.accept(world + "|" + type + "|" + chunkX + "|" + chunkZ + "|" + java.util.Base64.getEncoder().encodeToString(out.toByteArray()));
+            } catch (final Throwable t) {
+                // not sent: the next save of the chunk sends it
+            }
+        });
+    }
+
+    /** a chunk saved by its owner on another server: into this server's copy of the world (never over a chunk this server owns) */
+    public static void writeReplica(final String line) {
+        final String[] x = line.split("\\|", 5);
+        if (x.length != 5) return;
+        final org.bukkit.World w = org.bukkit.Bukkit.getWorld(x[0]);
+        if (w == null) return;
+        final ServerLevel level = ((org.bukkit.craftbukkit.CraftWorld) w).getHandle();
+        try {
+            final int type = Integer.parseInt(x[1]), cx = Integer.parseInt(x[2]), cz = Integer.parseInt(x[3]);
+            if (owns(level, cx, cz) && !STALE.contains(key(cx, cz))) return;
+            final net.minecraft.nbt.CompoundTag tag = net.minecraft.nbt.NbtIo.readCompressed(
+                    new java.io.ByteArrayInputStream(java.util.Base64.getDecoder().decode(x[4])), net.minecraft.nbt.NbtAccounter.unlimitedHeap());
+            REPLICA_WRITE.set(Boolean.TRUE);
+            try {
+                ca.spottedleaf.moonrise.patches.chunk_system.io.MoonriseRegionFileIO.scheduleSave(level, cx, cz, tag,
+                        ca.spottedleaf.moonrise.patches.chunk_system.io.MoonriseRegionFileIO.RegionFileType.values()[type]);
+            } finally {
+                REPLICA_WRITE.remove();
+            }
+        } catch (final Throwable t) {
+            // a broken entry
+        }
+    }
+
+    /** a chunk as this server has it on disk ("base64 of the compressed tag"), or null (not there); blocks: not on a tick thread */
+    public static String readChunk(final org.bukkit.World w, final int type, final int chunkX, final int chunkZ) {
+        try {
+            final net.minecraft.nbt.CompoundTag tag = ca.spottedleaf.moonrise.patches.chunk_system.io.MoonriseRegionFileIO.loadData(
+                    ((org.bukkit.craftbukkit.CraftWorld) w).getHandle(), chunkX, chunkZ,
+                    ca.spottedleaf.moonrise.patches.chunk_system.io.MoonriseRegionFileIO.RegionFileType.values()[type],
+                    ca.spottedleaf.concurrentutil.util.Priority.HIGHER);
+            if (tag == null) return null;
+            final java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            net.minecraft.nbt.NbtIo.writeCompressed(tag, out);
+            return java.util.Base64.getEncoder().encodeToString(out.toByteArray());
+        } catch (final Throwable t) {
+            return null;
+        }
+    }
+
     // ------------------------------------------------------------------ files
 
     /** The world folder's lock file: cluster servers share the folder, each locks its own (two copies of one server still cannot). */

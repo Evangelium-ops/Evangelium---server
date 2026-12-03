@@ -4,7 +4,7 @@
  
          RegionFile ret = this.regionCache.getAndMoveToFirst(key);
          if (ret != null) {
-+            if (io.evangelium.server.cluster.ClusterOwnership.ACTIVE && !io.evangelium.server.cluster.ClusterOwnership.mayRepairRegionFile(ret.getPath())) ret.evangelium$refreshHeader(); // Evangelium - cluster mode: another server writes this file
++            if (io.evangelium.server.cluster.ClusterOwnership.SHARED && !io.evangelium.server.cluster.ClusterOwnership.mayRepairRegionFile(ret.getPath())) ret.evangelium$refreshHeader(); // Evangelium - cluster mode: another server writes this file
              return ret;
          }
  
