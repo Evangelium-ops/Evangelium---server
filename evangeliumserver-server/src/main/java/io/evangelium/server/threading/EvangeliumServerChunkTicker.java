@@ -327,13 +327,15 @@ public class EvangeliumServerChunkTicker {
             RegionBudget.sliced(RegionBudget.Work.ENTITIES, System.nanoTime() - entitiesStart);
             OnDemandRegionAccess.checkTickAbandoned();
 
-            if (!PROCESS_TRACK_QUEUE_IN_PARALLEL) region.forEachTrackedEntity(EvangeliumServerEntityTicker::processTrackQueue);
+            if (!PROCESS_TRACK_QUEUE_IN_PARALLEL && owned) region.forEachTrackedEntity(EvangeliumServerEntityTicker::processTrackQueue);
 
             final long blockEntitiesStart = System.nanoTime();
             level.tickBlockEntities(region.tickingBlockEntities, region.pendingBlockEntityTickers);
             RegionBudget.sliced(RegionBudget.Work.BLOCK_ENTITIES, System.nanoTime() - blockEntitiesStart);
             OnDemandRegionAccess.checkTickAbandoned();
             } // Evangelium - cluster mode: end of the world work
+            // Evangelium - cluster mode: on another server's ground entities (ghosts of that server's players) still send their moves
+            if (!owned && !PROCESS_TRACK_QUEUE_IN_PARALLEL) region.forEachTrackedEntity(EvangeliumServerEntityTicker::processTrackQueue);
 
             // Evangelium - a crowd in one place: players in chunks at least three apart tick on several threads (IntraRegion#isChunkLocalPlayer)
             final List<ServerPlayer> regionPlayers = region.getPlayers();

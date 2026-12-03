@@ -1,5 +1,14 @@
 --- a/net/minecraft/world/level/chunk/storage/RegionFile.java
 +++ b/net/minecraft/world/level/chunk/storage/RegionFile.java
+@@ -431,7 +_,7 @@
+             throw new IllegalArgumentException("Expected directory, got " + externalFileDir.toAbsolutePath());
+         } else {
+             this.externalFileDir = externalFileDir;
+-            this.canRecalcHeader = RegionFileStorage.isChunkDataFolder(this.externalFileDir); // Paper - add can recalc flag
++            this.canRecalcHeader = RegionFileStorage.isChunkDataFolder(this.externalFileDir) && io.evangelium.server.cluster.ClusterOwnership.mayRepairRegionFile(path); // Paper - add can recalc flag // Evangelium - cluster mode: never repair another server's file
+             this.offsets = this.header.asIntBuffer();
+             this.offsets.limit(1024);
+             this.header.position(4096);
 @@ -638,7 +_,11 @@
                      } else {
                          JvmProfiler.INSTANCE.onRegionFileRead(this.info, chunkPos, this.version, i1);
