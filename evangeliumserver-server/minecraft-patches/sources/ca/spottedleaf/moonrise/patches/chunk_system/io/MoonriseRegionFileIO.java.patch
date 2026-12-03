@@ -1,13 +1,24 @@
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java
-@@ -491,6 +_,12 @@
+@@ -489,8 +_,22 @@
+         scheduleSave(world, chunkX, chunkZ, completable::whenComplete, writeTask, type, priority);
+     }
  
-     private static void scheduleSave(final ServerLevel world, final int chunkX, final int chunkZ, final Consumer<BiConsumer<CompoundTag, Throwable>> scheduler,
+-    private static void scheduleSave(final ServerLevel world, final int chunkX, final int chunkZ, final Consumer<BiConsumer<CompoundTag, Throwable>> scheduler,
++    private static void scheduleSave(final ServerLevel world, final int chunkX, final int chunkZ, Consumer<BiConsumer<CompoundTag, Throwable>> scheduler, // Evangelium - not final: wrapped for replication
                                       final PrioritisedExecutor.PrioritisedTask writeTask, final RegionFileType type, final Priority priority) {
-+        // Evangelium start - cluster mode: another server owns this chunk, so this one never writes it (the data task still runs)
-+        if (!io.evangelium.server.cluster.ClusterOwnership.owns(world, chunkX, chunkZ)) {
++        // Evangelium start - cluster mode: another server owns this chunk, so this one never writes it (the data task still runs),
++        // except the owner's own saves arriving as replicas; a chunk this server owns is also sent to the others (storage over the links)
++        if (!io.evangelium.server.cluster.ClusterOwnership.replicaWrite() && !io.evangelium.server.cluster.ClusterOwnership.owns(world, chunkX, chunkZ)) {
 +            if (writeTask != null) writeTask.queue();
 +            return;
++        }
++        if (io.evangelium.server.cluster.ClusterOwnership.LINK && !io.evangelium.server.cluster.ClusterOwnership.replicaWrite()) {
++            final Consumer<BiConsumer<CompoundTag, Throwable>> original = scheduler;
++            scheduler = (final BiConsumer<CompoundTag, Throwable> consumer) -> original.accept((final CompoundTag data, final Throwable thr) -> {
++                if (thr == null && data != null) io.evangelium.server.cluster.ClusterOwnership.replicate(world, type.ordinal(), chunkX, chunkZ, data);
++                consumer.accept(data, thr);
++            });
 +        }
 +        // Evangelium end - cluster mode
          final RegionDataController taskController = getControllerFor(world, type);
