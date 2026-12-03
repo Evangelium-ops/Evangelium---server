@@ -213,6 +213,28 @@ public final class ClusterOwnership {
         return ID_BASE == 0 || (id & ~0xFFFFFF) == ID_BASE;
     }
 
+    // ------------------------------------------------------------------ live hand-over of a block (crowds)
+
+    /**
+     * On the chunk's own thread: saves it now (blocks, entities, points of interest) and from then on this server neither ticks nor
+     * saves it (stale), so the next owner can read it from disk. EvangeliumGate calls this for every loaded chunk of a block it hands
+     * over, then flushWrites, then confirms. False when the chunk is not loaded.
+     */
+    public static boolean releaseChunk(final org.bukkit.World world, final int chunkX, final int chunkZ) {
+        final ServerLevel level = ((org.bukkit.craftbukkit.CraftWorld) world).getHandle();
+        final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder holder =
+                ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel) level).moonrise$getChunkTaskScheduler().chunkHolderManager.getChunkHolder(chunkX, chunkZ);
+        if (holder == null) return false;
+        holder.save(false);
+        STALE.add(key(chunkX, chunkZ));
+        return true;
+    }
+
+    /** blocks until every write of the world queued so far is on disk (not on a tick thread) */
+    public static void flushWrites(final org.bukkit.World world) {
+        ca.spottedleaf.moonrise.patches.chunk_system.io.MoonriseRegionFileIO.flush(((org.bukkit.craftbukkit.CraftWorld) world).getHandle());
+    }
+
     // ------------------------------------------------------------------ files
 
     /** The world folder's lock file: cluster servers share the folder, each locks its own (two copies of one server still cannot). */
