@@ -294,6 +294,15 @@
      }
  
      // Paper start
+@@ -776,7 +_,7 @@
+         int id = 0;
+ 
+         while (id == 0 || this.chunkSource.hasEntityWithId(id)) {
+-            id = ENTITY_COUNTER.incrementAndGet();
++            id = io.evangelium.server.cluster.ClusterOwnership.entityId(ENTITY_COUNTER); // Evangelium - cluster mode: per-server id ranges, copies with the real id
+         }
+ 
+         return id;
 @@ -819,9 +_,9 @@
          return previous;
      }
