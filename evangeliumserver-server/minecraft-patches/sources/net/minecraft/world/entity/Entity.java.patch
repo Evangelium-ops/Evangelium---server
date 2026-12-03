@@ -31,6 +31,15 @@
  import org.jetbrains.annotations.Contract;
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
+@@ -248,7 +_,7 @@
+     private static double viewScale = 1.0;
+     private final EntityType<?> type;
+     private boolean requiresPrecisePosition;
+-    private int id = ENTITY_COUNTER.incrementAndGet();
++    private int id = io.evangelium.server.cluster.ClusterOwnership.entityId(ENTITY_COUNTER); // Evangelium - cluster mode: per-server id ranges, copies with the real id
+     public boolean blocksBuilding;
+     public ImmutableList<Entity> passengers = ImmutableList.of();
+     protected int boardingCooldown;
 @@ -283,6 +_,8 @@
      public double xOld;
      public double yOld;
@@ -697,3 +706,12 @@
                  }
              }
              // Paper start - Fix MC-44654
+@@ -5489,7 +_,7 @@
+ 
+     // Paper start - Expose entity id counter
+     public static int nextEntityId() {
+-        return ENTITY_COUNTER.incrementAndGet();
++        return io.evangelium.server.cluster.ClusterOwnership.entityId(ENTITY_COUNTER); // Evangelium - cluster mode: per-server id ranges
+     }
+ 
+     public boolean isTicking() {

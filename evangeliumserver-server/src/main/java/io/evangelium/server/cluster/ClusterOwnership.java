@@ -175,6 +175,44 @@ public final class ClusterOwnership {
         OWNERS.putAll(fresh);
     }
 
+    // ------------------------------------------------------------------ entity ids
+
+    /**
+     * Each cluster server numbers its entities in its own range ((index + 1) << 24, index = its place in the sorted member list), so a
+     * copy of an entity on another server can carry the same id as the real one: a player moving between servers then sees the same
+     * entities under the same ids and nothing blinks out and back in.
+     */
+    private static final int ID_BASE;
+
+    static {
+        final int index = Integer.getInteger("evangeliumserver.cluster.index", -1);
+        ID_BASE = ACTIVE && index >= 0 && index < 126 ? (index + 1) << 24 : 0;
+    }
+
+    private static final ThreadLocal<Integer> FORCED_ID = new ThreadLocal<>();
+
+    /** the id of a new entity (Entity's field initialiser and nextEntityId) */
+    public static int entityId(final java.util.concurrent.atomic.AtomicInteger counter) {
+        final Integer forced = FORCED_ID.get();
+        if (forced != null) {
+            FORCED_ID.remove();
+            return forced;
+        }
+        final int n = counter.incrementAndGet();
+        return ID_BASE == 0 ? n : ID_BASE + (n & 0xFFFFFF);
+    }
+
+    /** the next entity created on this thread gets this id (EvangeliumGate: a copy with the real entity's id); 0 clears it */
+    public static void forceNextEntityId(final int id) {
+        if (id == 0) FORCED_ID.remove();
+        else FORCED_ID.set(id);
+    }
+
+    /** whether an id is one this server hands out itself (a copy must never take one of those) */
+    public static boolean ownIdRange(final int id) {
+        return ID_BASE == 0 || (id & ~0xFFFFFF) == ID_BASE;
+    }
+
     // ------------------------------------------------------------------ files
 
     /** The world folder's lock file: cluster servers share the folder, each locks its own (two copies of one server still cannot). */
