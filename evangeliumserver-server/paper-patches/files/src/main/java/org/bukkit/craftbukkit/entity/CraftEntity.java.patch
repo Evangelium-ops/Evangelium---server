@@ -17,6 +17,24 @@
  import net.minecraft.world.level.portal.TeleportTransition;
  import net.minecraft.world.level.storage.TagValueOutput;
  import net.minecraft.world.level.storage.ValueInput;
+@@ -480,6 +_,17 @@
+     @Override
+     public void remove() {
+         this.entity.pluginRemoved = true;
++        // Evangelium start - a plugin removing an entity from a thread that does not own it (a global or async task, as many plugins
++        // written for Paper do): run the removal on the entity's own thread. Done here, setRemoved marked the entity removed and then
++        // threw in the entity lookup: it stayed in the world half removed, never ticked and never let go (a leak per call)
++        if (this.entity.valid && !ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this.entity)) {   // not in a world yet: nothing to unhook
++            final EntityRemoveEvent.Cause cause = this.getHandle().generation ? null : EntityRemoveEvent.Cause.PLUGIN;
++            this.taskScheduler.schedule((net.minecraft.world.entity.Entity e) -> {
++                if (!e.isRemoved()) e.discard(cause);
++            }, null, 1L);
++            return;
++        }
++        // Evangelium end
+         this.entity.discard(this.getHandle().generation ? null : EntityRemoveEvent.Cause.PLUGIN);
+     }
+ 
 @@ -753,7 +_,7 @@
          ImmutableSet.Builder<Player> players = ImmutableSet.builder();
  
